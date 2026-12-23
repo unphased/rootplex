@@ -92,6 +92,7 @@ func (t *Terminal) applySize(client string, s geometry, peer object) error {
 			_ = t.resizeVT(prev)
 			return err
 		}
+		t.recorder.resize(s)
 	}
 	// The control event identifies the client that applied the resize.
 	// The stream reports the current owner, even if the pane is unowned.

@@ -75,6 +75,7 @@ type Terminal struct {
 	generation   int
 	foreground   object
 	listeners    map[string]time.Time
+	recorder     *recorder
 	active       bool
 }
 
@@ -153,11 +154,16 @@ func Start(opts Options) (*Terminal, error) {
 			return nil, err
 		}
 	}
+	if t.recorder = startRecorder(ttyPath(slave)); t.recorder != nil {
+		cmd.Env = append(cmd.Env, t.recorder.env...)
+	}
 	started := time.Now()
 	if err = cmd.Start(); err != nil {
 		master.Close()
+		t.recorder.close()
 		return nil, err
 	}
+	t.recorder.start(cmd.Process.Pid, cmd.Dir, t.size)
 	if input, _ := opts.Args["initial_input"].(string); input != "" {
 		_ = t.queue([]byte(input))
 	}
@@ -218,6 +224,7 @@ func (t *Terminal) read(drained chan struct{}) {
 	for {
 		n, err := t.master.Read(buf)
 		if n > 0 {
+			t.recorder.output(buf[:n])
 			t.mu.Lock()
 			if t.term == nil || t.lastExit != nil {
 				t.mu.Unlock()
@@ -257,7 +264,8 @@ func (t *Terminal) write() {
 	for {
 		select {
 		case p := <-t.input:
-			_, err := t.master.Write(p)
+			n, err := t.master.Write(p)
+			t.recorder.input(p[:n])
 			t.queued.Add(-int64(len(p)))
 			if err != nil {
 				return
@@ -280,6 +288,7 @@ func (t *Terminal) wait(drained chan struct{}, started time.Time, auto bool, qui
 	case <-t.done:
 		return
 	}
+	t.recorder.close()
 	t.mu.Lock()
 	if t.term == nil {
 		t.mu.Unlock()
@@ -318,6 +327,7 @@ func (t *Terminal) Close() {
 	}
 	close(t.done)
 	t.master.Close()
+	t.recorder.close()
 	if t.lastExit == nil {
 		_ = t.cmd.Process.Signal(syscall.SIGHUP)
 		time.AfterFunc(time.Second, func() { _ = t.cmd.Process.Kill() })

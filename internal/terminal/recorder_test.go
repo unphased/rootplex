@@ -16,8 +16,8 @@ type recorded struct {
 	data          string
 }
 
-// recorder installs a shell script as the pane recorder.
-func recorder(t *testing.T, script string) string {
+// useRecorder installs a shell script as the pane recorder.
+func useRecorder(t *testing.T, script string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "recorder")
@@ -63,6 +63,18 @@ func recording(t *testing.T, dir string) []recorded {
 	}
 }
 
+func awaitFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the pane is blocked, waiting for %s", path)
+		}
+	}
+}
+
 func joined(records []recorded, kind byte) string {
 	var s strings.Builder
 	for _, r := range records {
@@ -74,7 +86,7 @@ func joined(records []recorded, kind byte) string {
 }
 
 func TestRecorder(t *testing.T) {
-	dir := recorder(t, `echo $$ >pid; printf 'RECORDED_AS=me\n\n'; exec cat >stream`)
+	dir := useRecorder(t, `echo $$ >pid; printf 'RECORDED_AS=me\n\n'; exec cat >stream`)
 	term := shell(t, `echo "$RECORDED_AS $ROOTPLEX_RECORDING $(tty)"; read line; echo "got $line"`)
 	await(t, term, "me ")
 	call(t, term, "resize", object{"columns": 100, "rows": 30, "cell_width_px": 8, "cell_height_px": 16})
@@ -118,7 +130,7 @@ func TestRecorder(t *testing.T) {
 // A pane whose recorder cannot start must not claim to be recorded, so the
 // shell can fall back to recording itself.
 func TestRecorderUnavailable(t *testing.T) {
-	recorder(t, "exit 1\n")
+	useRecorder(t, "exit 1\n")
 	term := shell(t, `echo "recording=[$ROOTPLEX_RECORDING]"; cat`)
 	await(t, term, "recording=[]")
 	t.Setenv("ROOTPLEX_RECORDER", "/nonexistent")
@@ -126,22 +138,16 @@ func TestRecorderUnavailable(t *testing.T) {
 }
 
 func TestRecorderStall(t *testing.T) {
-	dir := recorder(t, `printf '\n'; while [ ! -e go ]; do sleep 0.05; done; exec cat >stream`)
+	dir := useRecorder(t, `printf '\n'; while [ ! -e go ]; do sleep 0.05; done; exec cat >stream`)
 	const total = 12 << 20
-	term := shell(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' x; echo; echo flooded; read a; echo resumed; read a`, total))
-	deadline := time.Now().Add(30 * time.Second)
-	for !strings.Contains(call(t, term, "format", object{"trim": true})["content"].(string), "flooded") {
-		if time.Now().After(deadline) {
-			t.Fatal("a stalled recorder blocked the pane")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	term := shell(t, fmt.Sprintf(`head -c %d /dev/zero | tr '\0' x; echo; : >'%s/flooded'; read a; echo resumed; : >'%s/resumed'; read a`, total, dir, dir))
+	awaitFile(t, filepath.Join(dir, "flooded"))
 	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(300 * time.Millisecond)
 	call(t, term, "write", object{"data": "\r"})
-	await(t, term, "resumed")
+	awaitFile(t, filepath.Join(dir, "resumed"))
 	call(t, term, "write", object{"data": "\r"})
 	records := recording(t, dir)
 	var dropped uint64
