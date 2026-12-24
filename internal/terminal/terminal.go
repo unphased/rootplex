@@ -83,6 +83,7 @@ func Start(opts Options) (*Terminal, error) {
 		if err := ValidateResume(opts.Args, opts.Trust); err != nil {
 			return nil, err
 		}
+		opts = opts.underShell()
 	}
 	cmd, home, err := command(opts)
 	if err != nil {

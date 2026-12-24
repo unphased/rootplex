@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,16 +13,26 @@ import (
 	"time"
 )
 
-// foregroundCat waits until the pane's foreground process is /bin/cat.
-func foregroundCat(t *testing.T, term *Terminal) int {
+const childArg = "-test.run=^TestShellResumeChild$"
+
+// The program under test. System programs hide their environment on macOS.
+func TestShellResumeChild(t *testing.T) {
+	if !slices.Equal(os.Args[1:], []string{childArg}) {
+		t.Skip("child helper")
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// foregroundChild waits until exe is the pane's foreground process.
+func foregroundChild(t *testing.T, term *Terminal, exe string) int {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		pid := term.foregroundPID()
-		if p, _ := processInfo(pid); p != nil && p["path"] == "/bin/cat" {
+		if p, _ := processInfo(pid); p != nil && p["path"] == exe {
 			return pid
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("cat did not start: %q", call(t, term, "format", object{"trim": true})["content"])
+			t.Fatalf("program did not start: %q", call(t, term, "format", object{"trim": true})["content"])
 		}
 	}
 }
@@ -39,6 +50,13 @@ func typeKeys(t *testing.T, term *Terminal, text string) {
 // quitting it leaves a prompt. One started directly stays direct.
 func TestResumeUnderShell(t *testing.T) {
 	nonElevated(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"bash", "zsh", "fish"} {
 		t.Run(name, func(t *testing.T) {
 			shell, err := exec.LookPath(name)
@@ -53,22 +71,22 @@ func TestResumeUnderShell(t *testing.T) {
 			if err := os.Mkdir(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			pane := object{"shell": shell, "cwd": dir, "env": object{"HOME": home, "ZDOTDIR": home, "XDG_CONFIG_HOME": home}}
+			pane := object{"shell": shell, "cwd": dir, "env": object{"HISTFILE": "/dev/null", "HOME": home, "ZDOTDIR": home, "XDG_CONFIG_HOME": home}}
 			term, err := Start(Options{Args: pane})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer term.Close()
-			typeKeys(t, term, "env NOTES_PROFILE=work /bin/cat -u\r")
-			pid := foregroundCat(t, term)
+			typeKeys(t, term, "env NOTES_PROFILE=work "+exe+" '"+childArg+"'\r")
+			pid := foregroundChild(t, term, exe)
 			enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-			feed(term, signedReport(term, pid, time.Now().Unix(), fmt.Sprintf("argv=%s,%s:cwd=%s", enc("/bin/cat"), enc("-u"), enc(dir))))
-			rules := []object{{"name": "cat", "path": "/bin/cat", "cwd": dir, "args": []any{"-u"}, "env": object{"NOTES_PROFILE": []any{"work"}}}}
+			feed(term, signedReport(term, pid, time.Now().Unix(), fmt.Sprintf("argv=%s,%s:cwd=%s", enc(exe), enc(childArg), enc(dir))))
+			rules := []object{{"name": "cat", "path": exe, "cwd": dir, "args": []any{childArg}, "env": object{"NOTES_PROFILE": []any{"work"}}}}
 			term.SetTrust(rules)
 			saved, err := json.Marshal(term.ResumeOptions())
 			var launch object
 			if err != nil || json.Unmarshal(saved, &launch) != nil || launch == nil {
-				t.Fatalf("no launch: %s", saved)
+				t.Fatalf("no launch: %v", call(t, term, "program_resume_records", nil))
 			}
 			if launch["under_shell"] != true {
 				t.Fatalf("launch forgot its shell: %s", saved)
@@ -79,11 +97,11 @@ func TestResumeUnderShell(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer back.Close()
-			pid = foregroundCat(t, back)
+			pid = foregroundChild(t, back, exe)
 			if pid == back.cmd.Process.Pid || back.cmd.Path != shell {
 				t.Fatalf("resumed directly as %s", back.cmd.Path)
 			}
-			if argv := processArgv(pid); !slices.Equal(argv, []string{"/bin/cat", "-u"}) {
+			if argv := processArgv(pid); !slices.Equal(argv, []string{exe, childArg}) {
 				t.Fatalf("wrong arguments: %q", argv)
 			}
 			if env := processSettings(pid, map[string][]string{"NOTES_PROFILE": {"work"}}); env["NOTES_PROFILE"] != "work" {
@@ -102,7 +120,7 @@ func TestResumeUnderShell(t *testing.T) {
 				await(t, back, "suspended-42x")
 			}
 			typeKeys(t, back, "fg\r")
-			if again := foregroundCat(t, back); again != pid {
+			if again := foregroundChild(t, back, exe); again != pid {
 				t.Fatalf("fg started %d instead of continuing %d", again, pid)
 			}
 			typeKeys(t, back, "\x04")
