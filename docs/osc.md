@@ -16,6 +16,14 @@ Three conditions need to hold.
    enabled. At restart it checks the private state file, account, rules,
    directory and executable again.
 
+A program that was running under a shell comes back under one. The server
+starts the pane's usual shell and types the approved command, naming the
+executable by its full path, so suspending or quitting the program returns
+to a prompt. Shell startup files run first, and the command appears in the
+shell's history. A program launched directly is relaunched directly. The
+server also relaunches directly if the shell is not sh, bash, dash, ksh, zsh
+or fish, or the command is too long to type.
+
 ### Built-in rules
 
 The eight default rules use programs on the server's PATH and require a

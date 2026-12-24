@@ -402,6 +402,10 @@ func ValidateResume(opts object, rules []object) error {
 	for k := range opts {
 		switch k {
 		case "shell", "command", "reported_command", "cwd", "source", "env", "checked_except", "program_path":
+		case "under_shell":
+			if opts[k] != true {
+				return errors.New("invalid resume options")
+			}
 		default:
 			return errors.New("invalid resume options")
 		}
@@ -593,6 +597,9 @@ func (t *Terminal) chooseResume() object {
 				if detected {
 					launch["source"] = "detected"
 				}
+				if pid != t.cmd.Process.Pid {
+					launch["under_shell"] = true
+				}
 			}
 			break
 		}
@@ -637,7 +644,7 @@ func (t *Terminal) SetTrust(raw []object) {
 	}
 }
 
-// ResumeOptions returns one validated direct-exec launch or nil if this
+// ResumeOptions returns one validated launch or nil if this
 // terminal should restore as an ordinary shell.
 func (t *Terminal) ResumeOptions() object {
 	t.mu.Lock()
