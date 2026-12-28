@@ -148,6 +148,45 @@ func TestSnapshotStream(t *testing.T) {
 	await(t, restored, "beforeafter")
 }
 
+// A client may recolor a pane only when it sees a program do so, which a
+// snapshot is not. The colors a shell set earlier follow it as output.
+func TestSubscribeReplaysProgramColors(t *testing.T) {
+	stream := func(term *Terminal) string {
+		t.Helper()
+		var got []byte
+		cancel, err := term.Subscribe(101, "", func(b []byte) {
+			if !bytes.HasPrefix(b, []byte("GHOSTSNP")) {
+				got = append(got, b...)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		return string(got)
+	}
+	term := cat(t, nil)
+	if got := stream(term); strings.Contains(got, "\x1b]1") {
+		t.Fatalf("colors no program set: %q", got)
+	}
+	call(t, term, "set_theme", object{"background": "101010", "foreground": "cccccc"})
+	if got := stream(term); strings.Contains(got, "\x1b]1") {
+		t.Fatalf("the theme's own colors: %q", got)
+	}
+	feed(term, "\x1b]11;#05201a\x1b\\")
+	if got := stream(term); !strings.HasSuffix(got, "\x1b]11;#05201a\x1b\\") || strings.Contains(got, "\x1b]10;") {
+		t.Fatalf("background only, after the theme: %q", got)
+	}
+	feed(term, "\x1b]10;#e0e0e0\x1b\\")
+	if got := stream(term); !strings.HasSuffix(got, "\x1b]10;#e0e0e0\x1b\\\x1b]11;#05201a\x1b\\") {
+		t.Fatalf("both: %q", got)
+	}
+	feed(term, "\x1b]110\x1b\\\x1b]111\x1b\\")
+	if got := stream(term); strings.Contains(got, "\x1b]1") {
+		t.Fatalf("after a reset: %q", got)
+	}
+}
+
 func TestOwnership(t *testing.T) {
 	term := cat(t, nil)
 	var messages [][]byte
