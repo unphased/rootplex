@@ -386,6 +386,9 @@ func (t *Terminal) Subscribe(nonce uint64, owner string, send func([]byte)) (fun
 	if t.theme.values != nil {
 		sub.message("theme", t.theme.values)
 	}
+	if colors := t.programColors(); colors != "" {
+		send([]byte(colors))
+	}
 	if t.lastExit != nil {
 		sub.message("child_exited", t.lastExit)
 	}

@@ -91,6 +91,31 @@ func (t *Terminal) snapshot() ([]byte, error) {
 	return C.GoBytes(unsafe.Pointer(p), C.int(n)), nil
 }
 
+// programColors is the OSC output that sets the default colors programs have
+// changed. The snapshot holds them too, but a client may recolor what is around
+// the terminal only when it sees them set.
+func (t *Terminal) programColors() string {
+	var out string
+	for _, c := range []struct {
+		osc               int
+		current, original C.GhosttyTerminalData
+	}{
+		{10, C.GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, C.GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT},
+		{11, C.GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, C.GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT},
+		{12, C.GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, C.GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT},
+	} {
+		var now, was C.GhosttyColorRgb
+		if C.ghostty_terminal_get(t.term, c.current, unsafe.Pointer(&now)) != C.GHOSTTY_SUCCESS {
+			continue
+		}
+		if C.ghostty_terminal_get(t.term, c.original, unsafe.Pointer(&was)) == C.GHOSTTY_SUCCESS && now == was {
+			continue
+		}
+		out += fmt.Sprintf("\x1b]%d;#%02x%02x%02x\x1b\\", c.osc, now.r, now.g, now.b)
+	}
+	return out
+}
+
 func (t *Terminal) resizeVT(s geometry) error {
 	return check(C.ghostty_terminal_resize(t.term, C.uint16_t(s.cols), C.uint16_t(s.rows), C.uint32_t(s.width), C.uint32_t(s.height)))
 }
