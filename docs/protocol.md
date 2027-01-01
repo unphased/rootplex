@@ -98,6 +98,14 @@ it, the server returns `handled: false`. The server never forwards a wheel key
 to the program. Use a `block.event` wheel event with pointer coordinates for
 ordinary scrolling.
 
+### Mouse button shortcuts
+
+`client.key` also accepts `mouse_back` and `mouse_forward` for
+[mouse button shortcuts](lua.md#mouse-back-and-forward-buttons). Check support
+as for wheel shortcuts. Send a press with the focused `block_id`; the server
+returns `handled: false` if no handler consumes it and never forwards the
+button to the program.
+
 ## Terminal theme updates
 
 Clients send their preferred foreground, background, cursor, palette and

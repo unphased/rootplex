@@ -297,9 +297,10 @@ func (s *Server) perform(c *client, a M) (result M, err error) {
 	return result, nil
 }
 
-// Wheel steps have no separate character and physical meanings. Use the
-// same name for a shortcut, a bracketed key code and a client.key event.
-func wheelShortcut(key string) string {
+// Wheel steps and mouse buttons have no separate character and physical
+// meanings. Use the same name for a shortcut, a bracketed key code and a
+// client.key event.
+func mouseShortcut(key string) string {
 	switch key {
 	case "wheelup", "wheel_up":
 		return "wheelup"
@@ -309,6 +310,10 @@ func wheelShortcut(key string) string {
 		return "wheelleft"
 	case "wheelright", "wheel_right":
 		return "wheelright"
+	case "mouseback", "mouse_back":
+		return "mouseback"
+	case "mouseforward", "mouse_forward":
+		return "mouseforward"
 	}
 	return ""
 }
@@ -346,8 +351,8 @@ func shortcut(raw string) (string, bool) {
 		}
 	}
 	key = strings.ToLower(key)
-	if wheel := wheelShortcut(key); wheel != "" {
-		name = wheel
+	if mouse := mouseShortcut(key); mouse != "" {
+		name = mouse
 	} else if !physical {
 		switch key {
 		case "escape":

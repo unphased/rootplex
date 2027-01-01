@@ -72,8 +72,8 @@ client ID and, when available, the session and block IDs. Call
 The nested action sees `ctx.origin == "script"`.
 
 Bind a Lua function directly to handle a key. Returning `true` consumes it.
-An unhandled keyboard event reaches the original block. Wheel steps have
-separate delivery rules described below.
+An unhandled keyboard event reaches the original block. Wheel steps and mouse
+buttons have separate delivery rules described below.
 Use `rootplex.unbind("ctrl+g")` to remove a binding. Named modes use
 `rootplex.mode("review", {exclusive=true})` and a key such as
 `"review/r"` bound to an action name.
@@ -106,6 +106,21 @@ so `ctx.block_id` can differ from the focused pane. Clients without wheel
 support ignore these bindings. An unbound step or a step declined by all
 handlers never reaches the program through `client.key`. See the
 [protocol guide](protocol.md#wheel-shortcuts) for client support and delivery.
+
+### Mouse back and forward buttons
+
+`mouseback` and `mouseforward` name the two side buttons of a mouse. They work
+with or without modifiers:
+
+```lua
+rootplex.bind("mouseback", "previous_pane")
+rootplex.bind("mouseforward", "next_pane")
+```
+
+The example assumes you defined both actions. `[MouseBack]` and
+`[MouseForward]` also work. Like a key, a button belongs to the focused pane,
+wherever the pointer is. A button that no handler takes never reaches the
+program through `client.key`.
 
 ## API calls
 
