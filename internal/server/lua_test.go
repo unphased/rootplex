@@ -140,6 +140,31 @@ end)`)
 	}
 }
 
+// Side buttons share every rule of a wheel step except that a client may
+// send them without modifiers.
+func TestLuaMouseButtonBindings(t *testing.T) {
+	for _, tc := range []struct{ physical, shortcut, wire string }{
+		{"[MouseBack]", "mouseback", "mouse_back"},
+		{"[MouseForward]", "mouseforward", "mouse_forward"},
+	} {
+		t.Run(tc.shortcut, func(t *testing.T) {
+			s, c, r := scriptClient(t, `rootplex.bind("`+tc.physical+`", function(ctx, ev) return ev.keybinding == "`+tc.shortcut+`" end)
+rootplex.bind("Control+`+tc.shortcut+`", "zoom")`)
+			if !reflect.DeepEqual(r["bindings"], []string{tc.shortcut}) || len(r["diagnostics"].([]M)) != 0 {
+				t.Fatal(r)
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if keys := obj(arr(c.script.layer["bindings"])[1])["keys"]; !reflect.DeepEqual(keys, []any{"ctrl+" + tc.shortcut}) {
+				t.Fatal(keys)
+			}
+			if ok, err := s.handleKey(c, M{"key": M{"key": tc.wire, "mods": "", "action": "press"}}); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+		})
+	}
+}
+
 func TestWheelShortcutSequence(t *testing.T) {
 	s, c, _ := scriptClient(t, `rootplex.bind("ctrl+[WheelDown]>[WheelRight]", function(ctx, ev)
   return ev.prefix[1] == "ctrl+wheeldown" and ev.keybinding == "wheelright"
