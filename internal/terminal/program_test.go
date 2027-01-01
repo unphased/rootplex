@@ -3,7 +3,9 @@ package terminal
 import (
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -132,5 +134,51 @@ func TestClaudeHookReport(t *testing.T) {
 	launch := term.ResumeOptions()
 	if launch == nil || ValidateResume(launch, rules) != nil {
 		t.Fatal("Claude hook did not produce a trusted resume")
+	}
+}
+
+// Programs such as pi are scripts, so the live process is an interpreter and
+// never the file named by the rule. An authenticated report is enough there.
+func TestScriptReport(t *testing.T) {
+	nonElevated(t)
+	id := "01234567-89ab-cdef-0123-456789abcdef"
+	for _, test := range []struct {
+		interpreter, header string
+		trusted             bool
+	}{
+		{"node", "#!/bin/sh\n", true},
+		{"node", "\x7fELF", false},      // a native program is still compared
+		{"other", "#!/bin/sh\n", false}, // not an interpreter
+	} {
+		dir := t.TempDir()
+		exe, live := filepath.Join(dir, "pi"), filepath.Join(dir, test.interpreter)
+		if err := os.WriteFile(exe, []byte(test.header), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		buildSleeper(t, live)
+		term, err := Start(Options{Args: object{"shell": "none", "command": []string{live}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(term.Close)
+		t.Setenv("PATH", dir)
+		rules := []object{{"name": "pi", "path": exe, "cwd": dir, "args": []any{"--session", object{"match": "uuid"}}, "bare": true, "program": &ProgramPolicy{Name: "pi"}}}
+		term.SetTrust(rules)
+		reportCommand(term, dir, "pi", "--session", id)
+		launch := term.ResumeOptions()
+		if (launch != nil) != test.trusted || launch != nil && ValidateResume(launch, rules) != nil {
+			t.Errorf("%s, %q: launch %v", test.interpreter, test.header, launch)
+		}
+	}
+}
+
+func buildSleeper(t *testing.T, path string) {
+	t.Helper()
+	src := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(src, []byte("package main\nimport \"os\"\nfunc main() { os.Stdin.Read(make([]byte, 1)) }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", path, src).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

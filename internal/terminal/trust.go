@@ -3,6 +3,7 @@ package terminal
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -271,6 +272,29 @@ func sameProgram(a, b string) bool {
 	return e == nil && os.SameFile(x, y)
 }
 
+// scriptRunBy reports whether the rule names a script and path is a script
+// interpreter. The live process is then never the named file, and Node
+// overwrites the arguments that would name it. Use this only for reports: the
+// pane's token authenticates them, and a restart runs the rule's own file.
+func (r trustRule) scriptRunBy(path string) bool {
+	switch strings.TrimRight(strings.ToLower(filepath.Base(path)), ".0123456789") {
+	case "python", "node", "nodejs", "ruby", "perl", "bun":
+	default:
+		return false
+	}
+	if r.program == nil {
+		return false
+	}
+	f, err := os.Open(r.path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 2)
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == "#!"
+}
+
 func (r trustRule) match(cmd []string, cwd string) (string, string) {
 	if len(cmd) == 0 || r.program != nil && cmd[0] != r.program.Name && !(r.program.Name == "codex" && cmd[0] == r.path) {
 		return "", "no_rule"
@@ -511,7 +535,7 @@ func (t *Terminal) chooseResume() object {
 				rec["untrusted_reason"] = "launch_unreadable"
 				break
 			}
-			if !sameProgram(path, rule.path) {
+			if !sameProgram(path, rule.path) && (detected || !rule.scriptRunBy(path)) {
 				rec["untrusted_reason"] = "program_differs"
 				break
 			}
